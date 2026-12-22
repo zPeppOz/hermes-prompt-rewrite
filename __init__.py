@@ -33,6 +33,7 @@ SIDE_TIMEOUT = 60.0
 CONFIRM_PREFIX = "/rewrite:"
 
 
+
 def _prefill_composer(ctx: Any, text: str) -> bool:
     """Put *text* in the classic CLI's input buffer; ``False`` on any other surface.
 
@@ -66,9 +67,13 @@ def _ask(ctx: Any, question: dict) -> Optional[str]:
     choices = []
     for option, label in zip(question["options"], choice_labels(question)):
         choice = {"value": option["label"], "label": label}
-        if option.get("description"):
-            choice["description"] = option["description"]
+        description = option.get("description")
+        # Some models repeat the description inside the label; the picker would
+        # print it twice, so it stays only in the label then.
+        if description and description.rstrip(" .;:") not in option["label"]:
+            choice["description"] = description
         choices.append(choice)
+    logger.debug("prompt-rewrite: asking %r", choices)
     try:
         return ctx.ask_choice(question["question"], choices)
     except Exception:  # health: allow BLE001 -- a broken picker must not swallow the draft
@@ -76,15 +81,15 @@ def _ask(ctx: Any, question: dict) -> Optional[str]:
         return None
 
 
-def _second_token(token: Any) -> Optional[str]:
+def _second_token(parent: Any) -> Optional[str]:
     """A fresh lease for the rewrite request (one lease buys one side request).
 
-    The command's own token is spent on the questions; the lease it was issued
-    from does not, so a second lease on the same finished turn backs the rewrite.
+    The command's own token is spent on the questions; the agent behind it is
+    read *before* that spend (``lease_parent`` on a spent token is ``None``), and
+    the second lease replays the same finished turn.
     """
-    from agent.side_question_lease import issue_command_token, lease_parent
+    from agent.side_question_lease import issue_command_token
 
-    parent = lease_parent(token)
     return None if parent is None else issue_command_token(parent)
 
 
@@ -104,6 +109,14 @@ def run(ctx: Any, raw_args: str, side_question_token: Optional[str] = None) -> s
         )
     if not side_question_token:
         return NO_TOKEN
+
+    parent = None
+    try:
+        from agent.side_question_lease import lease_parent
+
+        parent = lease_parent(side_question_token)
+    except Exception:  # health: allow BLE001 -- the questions still run, only the rewrite needs it
+        logger.warning("prompt-rewrite: could not read the session agent behind the lease", exc_info=True)
 
     notes: list[str] = []
     questions: list[dict] = []
@@ -131,7 +144,7 @@ def run(ctx: Any, raw_args: str, side_question_token: Optional[str] = None) -> s
         answers.append({"question": question["question"], "answer": picked})
 
     try:
-        token = _second_token(side_question_token)
+        token = _second_token(parent)
     except Exception:  # health: allow BLE001 -- report, never raise into the surface
         logger.warning("prompt-rewrite: could not lease the rewrite request", exc_info=True)
         token = None

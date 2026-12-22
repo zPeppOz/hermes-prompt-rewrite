@@ -156,14 +156,15 @@ def parse_questions(text: str) -> Optional[list[dict[str, Any]]]:
 
 
 def choice_labels(question: dict[str, Any]) -> list[str]:
-    """Labels for ``ctx.ask_choice``: the recommended option is marked in its label."""
-    labels = []
-    for index, option in enumerate(question["options"]):
-        label = option["label"] + (RECOMMENDED if index == question.get("recommended") else "")
-        if option.get("description"):
-            label += " — " + option["description"]
-        labels.append(label)
-    return labels
+    """Labels for ``ctx.ask_choice``: the recommended option is marked in its label.
+
+    The option's description travels as its own field, not inside the label, so
+    the picker does not print it twice.
+    """
+    return [
+        option["label"] + (RECOMMENDED if index == question.get("recommended") else "")
+        for index, option in enumerate(question["options"])
+    ]
 
 
 _FENCE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\s*\n(.*?)\n\s*```\s*$", re.DOTALL)

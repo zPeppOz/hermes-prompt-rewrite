@@ -144,7 +144,13 @@ class PromptTests(unittest.TestCase):
             "options": [{"label": "A", "description": "prima"}, {"label": "B"}],
             "recommended": 1,
         }
-        self.assertEqual(rw.choice_labels(question), ["A — prima", "B (Recommended)"])
+        self.assertEqual(rw.choice_labels(question), ["A", "B (Recommended)"])
+
+    def test_description_travels_as_its_own_field(self):
+        question = {"question": "Q", "options": [{"label": "A", "description": "prima"}, {"label": "B"}]}
+        ctx = FakeCtx([])
+        plugin._ask(ctx, question)
+        self.assertEqual(ctx.asked[0][1][0], {"value": "A", "label": "A", "description": "prima"})
 
     def test_clean_rewrite_strips_fences_only(self):
         self.assertEqual(rw.clean_rewrite("```\nCiao\n```"), "Ciao")
